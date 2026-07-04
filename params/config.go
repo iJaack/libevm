@@ -354,6 +354,13 @@ type ChainConfig struct {
 	PragueTime   *uint64 `json:"pragueTime,omitempty"`   // Prague switch time (nil = no fork, 0 = already on prague)
 	VerkleTime   *uint64 `json:"verkleTime,omitempty"`   // Verkle switch time (nil = no fork, 0 = already on verkle)
 
+	// MaxCodeSize configures the post-EIP-158 maximum runtime bytecode size.
+	// If nil, the Ethereum default (EIP-170) limit is used.
+	MaxCodeSize *uint64 `json:"maxCodeSize,omitempty"`
+	// MaxInitCodeSize configures the post-Shanghai maximum initcode size.
+	// If nil, the Ethereum default (EIP-3860) limit is used.
+	MaxInitCodeSize *uint64 `json:"maxInitCodeSize,omitempty"`
+
 	// TerminalTotalDifficulty is the amount of total difficulty reached by
 	// the network that triggers the consensus upgrade.
 	TerminalTotalDifficulty *big.Int `json:"terminalTotalDifficulty,omitempty"`
@@ -581,6 +588,24 @@ func (c *ChainConfig) IsVerkle(num *big.Int, time uint64) bool {
 	return c.IsLondon(num) && isTimestampForked(c.VerkleTime, time)
 }
 
+// GetMaxCodeSize returns the active configured runtime code-size limit,
+// defaulting to the Ethereum EIP-170 limit when unset.
+func (c *ChainConfig) GetMaxCodeSize() uint64 {
+	if c != nil && c.MaxCodeSize != nil {
+		return *c.MaxCodeSize
+	}
+	return MaxCodeSize
+}
+
+// GetMaxInitCodeSize returns the active configured initcode-size limit,
+// defaulting to the Ethereum EIP-3860 limit when unset.
+func (c *ChainConfig) GetMaxInitCodeSize() uint64 {
+	if c != nil && c.MaxInitCodeSize != nil {
+		return *c.MaxInitCodeSize
+	}
+	return MaxInitCodeSize
+}
+
 // CheckCompatible checks whether scheduled fork transitions have been imported
 // with a mismatching chain configuration.
 func (c *ChainConfig) CheckCompatible(newcfg *ChainConfig, height uint64, time uint64) *ConfigCompatError {
@@ -696,6 +721,9 @@ func (c *ChainConfig) checkCompatible(newcfg *ChainConfig, headNumber *big.Int, 
 	if c.IsEIP158(headNumber) && !configBlockEqual(c.ChainID, newcfg.ChainID) {
 		return newBlockCompatError("EIP158 chain ID", c.EIP158Block, newcfg.EIP158Block)
 	}
+	if c.IsEIP158(headNumber) && c.GetMaxCodeSize() != newcfg.GetMaxCodeSize() {
+		return newBlockCompatError("EIP158 max code size", c.EIP158Block, newcfg.EIP158Block)
+	}
 	if isForkBlockIncompatible(c.ByzantiumBlock, newcfg.ByzantiumBlock, headNumber) {
 		return newBlockCompatError("Byzantium fork block", c.ByzantiumBlock, newcfg.ByzantiumBlock)
 	}
@@ -732,6 +760,9 @@ func (c *ChainConfig) checkCompatible(newcfg *ChainConfig, headNumber *big.Int, 
 	}
 	if isForkTimestampIncompatible(c.ShanghaiTime, newcfg.ShanghaiTime, headTimestamp) {
 		return newTimestampCompatError("Shanghai fork timestamp", c.ShanghaiTime, newcfg.ShanghaiTime)
+	}
+	if c.IsShanghai(headNumber, headTimestamp) && c.GetMaxInitCodeSize() != newcfg.GetMaxInitCodeSize() {
+		return newTimestampCompatError("Shanghai max initcode size", c.ShanghaiTime, newcfg.ShanghaiTime)
 	}
 	if isForkTimestampIncompatible(c.CancunTime, newcfg.CancunTime, headTimestamp) {
 		return newTimestampCompatError("Cancun fork timestamp", c.CancunTime, newcfg.CancunTime)
@@ -913,6 +944,7 @@ type Rules struct {
 	IsBerlin, IsLondon                                      bool
 	IsMerge, IsShanghai, IsCancun, IsPrague                 bool
 	IsVerkle                                                bool
+	MaxCodeSize, MaxInitCodeSize                            uint64
 
 	extra *pseudo.Type // See RegisterExtras()
 }
@@ -942,6 +974,8 @@ func (c *ChainConfig) Rules(num *big.Int, isMerge bool, timestamp uint64) Rules 
 		IsCancun:         isMerge && c.IsCancun(num, timestamp),
 		IsPrague:         isMerge && c.IsPrague(num, timestamp),
 		IsVerkle:         isMerge && c.IsVerkle(num, timestamp),
+		MaxCodeSize:      c.GetMaxCodeSize(),
+		MaxInitCodeSize:  c.GetMaxInitCodeSize(),
 	}
 	c.addRulesExtra(&r, num, isMerge, timestamp)
 	return r

@@ -110,6 +110,29 @@ func TestCheckCompatible(t *testing.T) {
 				RewindToTime: 9,
 			},
 		},
+		{
+			stored:    &ChainConfig{EIP158Block: big.NewInt(0), MaxCodeSize: newUint64(MaxCodeSize)},
+			new:       &ChainConfig{EIP158Block: big.NewInt(0), MaxCodeSize: newUint64(2 * MaxCodeSize)},
+			headBlock: 1,
+			wantErr: &ConfigCompatError{
+				What:          "EIP158 max code size",
+				StoredBlock:   big.NewInt(0),
+				NewBlock:      big.NewInt(0),
+				RewindToBlock: 0,
+			},
+		},
+		{
+			stored:        &ChainConfig{LondonBlock: big.NewInt(0), ShanghaiTime: newUint64(10), MaxInitCodeSize: newUint64(MaxInitCodeSize)},
+			new:           &ChainConfig{LondonBlock: big.NewInt(0), ShanghaiTime: newUint64(10), MaxInitCodeSize: newUint64(2 * MaxInitCodeSize)},
+			headBlock:     1,
+			headTimestamp: 11,
+			wantErr: &ConfigCompatError{
+				What:         "Shanghai max initcode size",
+				StoredTime:   newUint64(10),
+				NewTime:      newUint64(10),
+				RewindToTime: 9,
+			},
+		},
 	}
 
 	for _, test := range tests {
@@ -137,6 +160,21 @@ func TestConfigRules(t *testing.T) {
 	if r := c.Rules(big.NewInt(0), true, stamp); !r.IsShanghai {
 		t.Errorf("expected %v to be shanghai", stamp)
 	}
+}
+
+func TestConfigRulesCodeSizeLimits(t *testing.T) {
+	c := &ChainConfig{ChainID: big.NewInt(1)}
+	rules := c.Rules(big.NewInt(0), true, 0)
+	require.EqualValues(t, MaxCodeSize, rules.MaxCodeSize)
+	require.EqualValues(t, MaxInitCodeSize, rules.MaxInitCodeSize)
+
+	maxCodeSize := uint64(49152)
+	maxInitCodeSize := uint64(98304)
+	c.MaxCodeSize = &maxCodeSize
+	c.MaxInitCodeSize = &maxInitCodeSize
+	rules = c.Rules(big.NewInt(0), true, 0)
+	require.Equal(t, maxCodeSize, rules.MaxCodeSize)
+	require.Equal(t, maxInitCodeSize, rules.MaxInitCodeSize)
 }
 
 func TestTimestampCompatError(t *testing.T) {
